@@ -14,6 +14,7 @@ public class IOMMappedWriter extends IOWriter{
     private final Arena arena;
     private final ByteBuffer buffer;
 
+    @SuppressWarnings("MustBeClosedChecker") // arena is owned by this writer and closed in close()
     public IOMMappedWriter(Path path, long fileSize) throws IOException {
         this.fileChannel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
         this.arena = Arena.ofConfined();
