@@ -4,8 +4,18 @@ name: CI
 
 on:
   pull_request:
+    # ready_for_review: run when a draft PR is marked ready (drafts themselves are skipped below).
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: # docs-only changes don't need CI
+      - '**.md'
+      - '**.png'
+      - 'LICENSE'
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '**.png'
+      - 'LICENSE'
 
 permissions:
   contents: read
@@ -16,6 +26,8 @@ concurrency:
 
 jobs:
   test:
+    # Skip draft PRs to save runs; pushes to main always run.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
