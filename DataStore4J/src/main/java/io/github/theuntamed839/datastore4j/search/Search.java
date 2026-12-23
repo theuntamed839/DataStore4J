@@ -26,13 +26,20 @@ public class Search implements AutoCloseable{
     private ImmutableMem<byte[], KVUnit> secondaryMem;
     private final StampedLock lock = new StampedLock();
 
+    private static final int DEFAULT_READER_CACHE_SIZE = 900;
+
     public Search(DbComponentProvider dbComponentProvider) {
+        this(dbComponentProvider, DEFAULT_READER_CACHE_SIZE);
+    }
+
+    /** Package-private: lets tests use a small reader cache (see D-26 for making it configurable). */
+    Search(DbComponentProvider dbComponentProvider, int readerCacheSize) {
         this.dbComponentProvider = dbComponentProvider;
         this.kvCache = Caffeine.newBuilder()
                 .maximumWeight(dbComponentProvider.getKeyValueCacheSize())
                 .weigher((byte[] k, KVUnit v) -> k.length + v.getUnitSize())
                 .build(this::findKeyInternal);
-        this.readerCache = new SafeCache<>(900, this::getFinder);
+        this.readerCache = new SafeCache<>(readerCacheSize, this::getFinder);
         this.secondaryMem = new ImmutableMemTable(new TreeMap<>(dbComponentProvider.getComparator()), 0);
         this.readerStats = new ConcurrentHashMap<>();
     }
@@ -95,9 +102,13 @@ public class Search implements AutoCloseable{
                 }
                 if (sstInfo.getSstKeyRange().inRange(key) && sstInfo.mightContainElement(key)) {
                     Finder finder = readerCache.get(sstInfo);
-                    var unit = finder.find(key, keyChecksum);
-                    if (unit != null) {
-                        ssts.add(sstInfo);
+                    try {
+                        var unit = finder.find(key, keyChecksum);
+                        if (unit != null) {
+                            ssts.add(sstInfo);
+                        }
+                    } finally {
+                        readerCache.release(sstInfo); // D-04: a held reader can never be evicted
                     }
                 }
             }
