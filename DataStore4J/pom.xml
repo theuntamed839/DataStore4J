@@ -38,6 +38,10 @@
     <properties>
         <maven.compiler.source>22</maven.compiler.source>
         <maven.compiler.target>22</maven.compiler.target>
+        <!-- Tests tagged "disk" write real files. They are left out of the default run to spare the local SSD;
+             run them with -Pdisk (CI does). -->
+        <test.groups></test.groups>
+        <test.excludedGroups>disk</test.excludedGroups>
     </properties>
 
     <dependencies>
@@ -162,6 +166,10 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.3</version>
+                <configuration>
+                    <groups>${test.groups}</groups>
+                    <excludedGroups>${test.excludedGroups}</excludedGroups>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.sonatype.central</groupId>
@@ -201,4 +209,15 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- mvn test -Pdisk runs only the tests tagged "disk", which write real files. -->
+        <profile>
+            <id>disk</id>
+            <properties>
+                <test.groups>disk</test.groups>
+                <test.excludedGroups></test.excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
 </project>
