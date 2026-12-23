@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import org.junit.jupiter.api.Tag;
 
+@Tag("disk") // writes real files: excluded from the default run, see the pom
 public class CRUDUsingFileChannelTest extends CRUDTest {
     @Override
     protected Path getDBPath() throws IOException {
