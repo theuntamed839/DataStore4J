@@ -12,6 +12,7 @@ public class IOMMappedReader extends IOReader {
     private final ByteBuffer map;
     private final FileChannel channel;
 
+    @SuppressWarnings("MustBeClosedChecker") // arena is owned by this reader and closed in close()
     public IOMMappedReader(Path path) throws IOException {
         this.channel = FileChannel.open(path, StandardOpenOption.READ);
         this.arena = Arena.ofShared();
