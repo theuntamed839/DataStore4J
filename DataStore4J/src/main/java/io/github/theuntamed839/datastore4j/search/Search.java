@@ -18,7 +18,7 @@ import java.util.zip.Checksum;
 
 public class Search implements AutoCloseable{
     private static final ThreadLocal<Checksum> crc32cThreadLocal = ThreadLocal.withInitial(CRC32C::new);
-    private final LoadingCache<byte[], KVUnit> kvCache;
+    private final LoadingCache<CacheKey, KVUnit> kvCache;
     private final SafeCache<SSTInfo, Finder> readerCache;
     private final Map<Integer, Long> readerStats;
     private final DbComponentProvider dbComponentProvider;
@@ -37,8 +37,8 @@ public class Search implements AutoCloseable{
         this.dbComponentProvider = dbComponentProvider;
         this.kvCache = Caffeine.newBuilder()
                 .maximumWeight(dbComponentProvider.getKeyValueCacheSize())
-                .weigher((byte[] k, KVUnit v) -> k.length + v.getUnitSize())
-                .build(this::findKeyInternal);
+                .weigher((CacheKey k, KVUnit v) -> k.bytes.length + v.getUnitSize())
+                .build(k -> findKeyInternal(k.bytes));
         this.readerCache = new SafeCache<>(readerCacheSize, this::getFinder);
         this.secondaryMem = new ImmutableMemTable(new TreeMap<>(dbComponentProvider.getComparator()), 0);
         this.readerStats = new ConcurrentHashMap<>();
@@ -56,7 +56,7 @@ public class Search implements AutoCloseable{
     public KVUnit findKey(byte[] key) {
         long stamp = lock.readLock();
         try {
-            return kvCache.get(key);
+            return kvCache.get(CacheKey.copyOf(key));
         } finally {
             lock.unlockRead(stamp);
         }
@@ -125,7 +125,8 @@ public class Search implements AutoCloseable{
                 throw new IllegalStateException("Secondary memtable can't be null");
             }
             this.secondaryMem = mem;
-            kvCache.invalidateAll(mem.getkeySet()); // since these latest kv, we want to discard any previous copies of these keys in the cache
+            // These are the latest values of these keys: discard any older copies cached from SSTs.
+            kvCache.invalidateAll(mem.getkeySet().stream().map(CacheKey::copyOf).toList());
         } finally {
             lock.unlockWrite(stamp);
         }
@@ -155,6 +156,35 @@ public class Search implements AutoCloseable{
         checksum.reset();
         checksum.update(key);
         return checksum.getValue();
+    }
+
+    /**
+     * Cache key with content equality (D-08). A raw {@code byte[]} compares by identity, so the cache never hit for
+     * callers passing a new array, and invalidating by key did nothing. The bytes are copied so a caller reusing its
+     * buffer after a lookup can't change a key already in the cache.
+     */
+    private static final class CacheKey {
+        private final byte[] bytes;
+        private final int hash;
+
+        private CacheKey(byte[] bytes) {
+            this.bytes = bytes;
+            this.hash = Arrays.hashCode(bytes);
+        }
+
+        static CacheKey copyOf(byte[] key) {
+            return new CacheKey(key.clone());
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return this == o || (o instanceof CacheKey other && hash == other.hash && Arrays.equals(bytes, other.bytes));
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
     }
 
     @Override
