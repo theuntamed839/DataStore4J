@@ -4,7 +4,6 @@ import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import io.github.theuntamed839.datastore4j.db.DataStore4J;
 import io.github.theuntamed839.datastore4j.db.DbOptions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -14,13 +13,10 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 /**
- * Reproduces D-31: in FileChannel mode (mmap disabled), IOFileChannelReader reads through a 1 KB buffer that never
- * grows, so any single read larger than 1 KB throws {@code IllegalArgumentException: newLimit > capacity}.
- * Writes succeed; reading the data back fails.
- *
- * <p>Enable these tests in the PR that fixes D-31, and raise {@code ModelBasedTest.MAX_VALUE_SIZE} to 16 KB.
+ * Regression test for D-31: in FileChannel mode (mmap disabled), IOFileChannelReader read through a 1 KB buffer that
+ * never grew, so any single read larger than 1 KB threw {@code IllegalArgumentException: newLimit > capacity}.
+ * Writes succeeded, but the DB could not be reopened (WAL replay) and SST lookups of large entries failed.
  */
-@Disabled("D-31: FileChannel reader cannot read more than 1 KB at once")
 class D31LargeValueFileChannelTest {
 
     private static final int MB = 1024 * 1024;
@@ -36,7 +32,7 @@ class D31LargeValueFileChannelTest {
                 db.put(key, value);
             }
             Thread.sleep(2); // D-29: WAL names are per millisecond
-            try (var db = new DataStore4J(path, options())) {          // fails here today: WAL replay
+            try (var db = new DataStore4J(path, options())) {          // D-31 failed here: WAL replay
                 assertArrayEquals(value, db.get(key));
             }
         }
@@ -54,7 +50,7 @@ class D31LargeValueFileChannelTest {
                 for (int i = 0; i < 3_000; i++) {
                     db.put(("key-" + i).getBytes(StandardCharsets.UTF_8), value);
                 }
-                assertArrayEquals(value, db.get("key-0".getBytes(StandardCharsets.UTF_8))); // fails today: SST read
+                assertArrayEquals(value, db.get("key-0".getBytes(StandardCharsets.UTF_8))); // D-31 failed here: SST read
             }
         }
     }

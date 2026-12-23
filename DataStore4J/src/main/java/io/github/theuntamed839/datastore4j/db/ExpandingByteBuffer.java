@@ -102,6 +102,15 @@ public class ExpandingByteBuffer extends OutputStream {
         return buffer.get();
     }
 
+    /**
+     * Grows the buffer, if needed, so that at least {@code size} bytes fit after the current position.
+     * Bytes before the position are kept. Call it before {@link #limit(int)} when the limit may exceed the capacity.
+     */
+    public ExpandingByteBuffer ensureRemaining(int size) {
+        makeSpaceIfNeeded(size);
+        return this;
+    }
+
     public void limit(int size) {
         buffer.limit(size);
     }

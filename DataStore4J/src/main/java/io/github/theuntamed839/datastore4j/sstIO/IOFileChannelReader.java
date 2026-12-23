@@ -85,11 +85,25 @@ public class IOFileChannelReader extends IOReader {
         read(item, 0, item.length);
     }
 
+    /**
+     * Reads the next {@code length} bytes from the channel into the thread-local buffer, ready to be consumed.
+     *
+     * <p>The buffer grows to fit {@code length} (D-31: it used to stay at its initial 1 KB, so larger reads threw).
+     * {@link FileChannel#read} may return fewer bytes than asked for, so it reads in a loop until {@code length}
+     * bytes have arrived or the file ends. At the end of the file the buffer holds fewer bytes, and consuming past
+     * them throws {@link java.nio.BufferUnderflowException}, the same as the mmap reader.
+     */
     private ExpandingByteBuffer extractValue(int length) throws IOException {
         var buffer = bufferThreadLocal.get();
         buffer.clear();
+        buffer.ensureRemaining(length);
         buffer.limit(length);
-        channel.read(buffer.getBuffer());
+        var target = buffer.getBuffer(); // fetched after ensureRemaining, which may replace the underlying buffer
+        while (target.hasRemaining()) {
+            if (channel.read(target) < 0) {
+                break; // end of file
+            }
+        }
         buffer.flip();
         return buffer;
     }

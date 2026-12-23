@@ -47,15 +47,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 class ModelBasedTest {
 
     private static final long[] DEFAULT_SEEDS = {1L, 42L};
-    private static final int DEFAULT_OPS = 80_000;
+    private static final int DEFAULT_OPS = 20_000;
     // The memtable counts live data only (an overwrite replaces the old size), so live data must exceed the 1 MB
-    // memtable for flushes to happen: 10,000 keys x ~256 B average value is ~2.5 MB.
-    private static final int KEY_SPACE = 10_000;
-    // D-31: in FileChannel mode, any single read over 1 KB fails, both on WAL replay and on SST lookups. An entry is
-    // value + key + overhead, so values stay well under 1 KB until D-31 is fixed; then raise this to 16 * 1024.
-    // The failing case is pinned by D31LargeValueFileChannelTest.
-    private static final int MAX_VALUE_SIZE = 512;
-    private static final int CHECKPOINT_EVERY = 10_000;
+    // memtable for flushes to happen: 2,000 keys x ~8 KB average value is ~16 MB. A small key space also makes
+    // overwrites and deletes land on data that has already been flushed and compacted.
+    private static final int KEY_SPACE = 2_000;
+    // Values up to 16 KB: well over the 1 KB that broke the FileChannel reader before D-31 was fixed.
+    private static final int MAX_VALUE_SIZE = 16 * 1024;
+    private static final int CHECKPOINT_EVERY = 2_000;
     private static final int MB = 1024 * 1024;
 
     @TestFactory
@@ -178,7 +177,7 @@ class ModelBasedTest {
         }
     }
 
-    /** Keys of varying length that share prefixes, like real keys: "key-0" .. "key-9999". */
+    /** Keys of varying length that share prefixes, like real keys: "key-0" .. "key-1999". */
     private static byte[] key(int index) {
         return ("key-" + index).getBytes(StandardCharsets.UTF_8);
     }
