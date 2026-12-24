@@ -22,6 +22,7 @@ import java.util.TreeMap;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * D-08: the key-value cache in {@link Search} was keyed by {@code byte[]}, which compares by identity, so a lookup
@@ -100,6 +101,19 @@ class SearchKvCacheTest {
 
         assertArrayEquals(bytes("va"), search.findKey(bytes("key-a")).getValue());
         assertArrayEquals(bytes("vb"), search.findKey(bytes("key-b")).getValue());
+    }
+
+    /**
+     * D-15: the null check tested the field instead of the argument, so a null memtable passed the check, was stored,
+     * and only then failed; every later lookup threw NullPointerException.
+     */
+    @Test
+    void nullSecondaryMemtableIsRejectedAndLeavesSearchUsable() throws Exception {
+        writeSst(new KVUnit(bytes("key"), bytes("v1")));
+
+        assertThrows(NullPointerException.class, () -> search.addSecondaryMemtable(null));
+
+        assertArrayEquals(bytes("v1"), search.findKey(bytes("key")).getValue(), "search must still work");
     }
 
     @Test
