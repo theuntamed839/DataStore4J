@@ -119,11 +119,10 @@ public class Search implements AutoCloseable{
     }
 
     public void addSecondaryMemtable(ImmutableMem<byte[], KVUnit> mem) {
+        // D-15: check the argument (it used to check the field), before any state changes.
+        Objects.requireNonNull(mem, "Secondary memtable can't be null");
         long stamp = lock.writeLock();
         try {
-            if (secondaryMem == null) {
-                throw new IllegalStateException("Secondary memtable can't be null");
-            }
             this.secondaryMem = mem;
             // These are the latest values of these keys: discard any older copies cached from SSTs.
             kvCache.invalidateAll(mem.getkeySet().stream().map(CacheKey::copyOf).toList());
