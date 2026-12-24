@@ -55,10 +55,12 @@
             <artifactId>snappy-java</artifactId>
             <version>1.1.8.4</version>
         </dependency>
+        <!-- Maintained fork of lz4-java (the original org.lz4 project was archived in Dec 2025). 1.8.0 had
+             CVE-2025-12183, and versions before 1.10.1 had CVE-2025-66566. Same net.jpountz API and LZ4 format. -->
         <dependency>
-            <groupId>org.lz4</groupId>
+            <groupId>at.yawk.lz4</groupId>
             <artifactId>lz4-java</artifactId>
-            <version>1.8.0</version>
+            <version>1.16.0</version>
         </dependency>
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
