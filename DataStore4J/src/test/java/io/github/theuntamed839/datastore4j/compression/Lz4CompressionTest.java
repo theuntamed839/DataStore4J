@@ -1,5 +1,6 @@
 package io.github.theuntamed839.datastore4j.compression;
 
+import io.github.theuntamed839.datastore4j.constants.DBConstant;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
@@ -21,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class Lz4CompressionTest {
 
-    private final Lz4Compression lz4 = new Lz4Compression();
+    private final Lz4Compression lz4 = new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA);
 
     /**
      * Existing databases were written by lz4-java 1.8.0's JNI compressor. The fixture holds (input, compressed) pairs
@@ -40,6 +41,46 @@ class Lz4CompressionTest {
             byte[] writtenByOldCode = Base64.getDecoder().decode(lines.get(i + 1));
             assertArrayEquals(original, lz4.decompress(writtenByOldCode), "fixture pair " + (i / 2));
         }
+    }
+
+    @Test
+    void bothImplementationsReadTheOldNativeGoldenBlocks() throws Exception {
+        var jni = new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.JNI);
+        List<String> lines;
+        try (var in = Objects.requireNonNull(getClass().getResourceAsStream("/compression/lz4-java-1.8.0-native-golden.txt"));
+             var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            lines = reader.lines().toList();
+        }
+        for (int i = 0; i < lines.size(); i += 2) {
+            byte[] original = Base64.getDecoder().decode(lines.get(i));
+            byte[] writtenByOldCode = Base64.getDecoder().decode(lines.get(i + 1));
+            assertArrayEquals(original, jni.decompress(writtenByOldCode), "JNI, fixture pair " + (i / 2));
+        }
+    }
+
+    /** The implementation can change between runs of one database, so each must read what the other wrote. */
+    @Test
+    void eachImplementationReadsWhatTheOtherWrote() {
+        var java = new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA);
+        var jni = new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.JNI);
+        var random = new Random(11);
+        for (int size : new int[]{0, 1, 100, 4_096, 70_000, 1 << 20}) {
+            byte[] randomBytes = new byte[size];
+            random.nextBytes(randomBytes);
+            byte[] text = "user-42,".repeat(size / 8 + 1).substring(0, size).getBytes(StandardCharsets.UTF_8);
+            for (byte[] input : List.of(randomBytes, text)) {
+                assertArrayEquals(input, java.decompress(jni.compress(input)), "JNI -> Java, size " + size);
+                assertArrayEquals(input, jni.decompress(java.compress(input)), "Java -> JNI, size " + size);
+            }
+        }
+    }
+
+    @Test
+    void reportsWhichImplementationItUses() {
+        assertEquals(DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA, lz4.getImplementation());
+        assertEquals("LZ4Factory:JavaSafe", Lz4Compression.factoryFor(DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA).toString());
+        assertEquals("LZ4Factory:JNI", Lz4Compression.factoryFor(DBConstant.LZ4_IMPLEMENTATION.JNI).toString());
+        assertThrows(NullPointerException.class, () -> new Lz4Compression(null));
     }
 
     @Test

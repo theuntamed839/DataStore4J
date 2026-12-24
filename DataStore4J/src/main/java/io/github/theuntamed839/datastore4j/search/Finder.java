@@ -3,7 +3,6 @@ package io.github.theuntamed839.datastore4j.search;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.theuntamed839.datastore4j.compaction.Pointer;
 import io.github.theuntamed839.datastore4j.compaction.PointerList;
-import io.github.theuntamed839.datastore4j.compression.CompressionStrategyFactory;
 import io.github.theuntamed839.datastore4j.compression.DataCompressionStrategy;
 import com.github.benmanes.caffeine.cache.Cache;
 import io.github.theuntamed839.datastore4j.constants.DBConstant;
@@ -29,7 +28,7 @@ public class Finder implements AutoCloseable{
     private final DataCompressionStrategy compressionStrategy;
     private final ReentrantLock lock = new ReentrantLock();
 
-    public Finder(PointerList pointerList, IOReader reader, byte singleClusterSize, DBConstant.COMPRESSION_TYPE compressionStrategy, Comparator<byte[]> byteArrayComparator) {
+    public Finder(PointerList pointerList, IOReader reader, byte singleClusterSize, DataCompressionStrategy compressionStrategy, Comparator<byte[]> byteArrayComparator) {
         this.reader = reader;
         this.pointerList = pointerList;
         this.byteArrayComparator = byteArrayComparator;
@@ -37,7 +36,7 @@ public class Finder implements AutoCloseable{
                 .softValues() //todo should we have hard limit instead ?
                 .build();
         this.singleClusterSize = singleClusterSize;
-        this.compressionStrategy = CompressionStrategyFactory.getCompressionStrategy(compressionStrategy);
+        this.compressionStrategy = compressionStrategy;
     }
 
     public KVUnit find(byte[] key, long keyChecksum) throws IOException {

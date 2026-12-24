@@ -56,6 +56,20 @@ public class DBConstant {
         }
     }
 
+    /**
+     * Which lz4-java implementation compresses and decompresses LZ4 blocks. Both produce and read the same format, so
+     * the choice can change between runs of the same database.
+     */
+    public enum LZ4_IMPLEMENTATION {
+        /** Default. Pure Java, bounds-checked ({@code LZ4Factory.safeInstance()}). Runs everywhere. */
+        PURE_JAVA,
+        /**
+         * lz4-java's JNI implementation ({@code LZ4Factory.nativeInstance()}): faster decompression of large
+         * compressible blocks; needs the bundled native library for your platform.
+         */
+        JNI
+    }
+
     public static final byte CLUSTER_SIZE = 10; // 10% of keys in memory.
     public static final boolean SHORTEST_COMMON_PREFIX_USED = true;
     public static final long KEY_VALUE_CACHE_SIZE = 100 * MB;

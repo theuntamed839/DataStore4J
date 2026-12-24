@@ -65,10 +65,12 @@ class ModelBasedTest {
         for (long seed : seeds) {
             for (var compression : DBConstant.COMPRESSION_TYPE.values()) {
                 tests.add(DynamicTest.dynamicTest("seed=" + seed + " compression=" + compression,
-                        () -> run(seed, ops, compression, DBConstant.CLUSTER_SIZE)));
+                        () -> run(seed, ops, compression, DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA, DBConstant.CLUSTER_SIZE)));
             }
             tests.add(DynamicTest.dynamicTest("seed=" + seed + " clusterSize=2",
-                    () -> run(seed, ops, DBConstant.COMPRESSION_TYPE.LZ4, (byte) 2)));
+                    () -> run(seed, ops, DBConstant.COMPRESSION_TYPE.LZ4, DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA, (byte) 2)));
+            tests.add(DynamicTest.dynamicTest("seed=" + seed + " compression=LZ4 lz4=JNI",
+                    () -> run(seed, ops, DBConstant.COMPRESSION_TYPE.LZ4, DBConstant.LZ4_IMPLEMENTATION.JNI, DBConstant.CLUSTER_SIZE)));
         }
         return tests;
     }
@@ -78,7 +80,8 @@ class ModelBasedTest {
         return seed == null ? DEFAULT_SEEDS : new long[]{Long.parseLong(seed)};
     }
 
-    private static void run(long seed, int ops, DBConstant.COMPRESSION_TYPE compression, byte clusterSize)
+    private static void run(long seed, int ops, DBConstant.COMPRESSION_TYPE compression,
+                            DBConstant.LZ4_IMPLEMENTATION lz4Implementation, byte clusterSize)
             throws Exception {
         var random = new Random(seed);
         var model = new TreeMap<byte[], byte[]>(Arrays::compareUnsigned);
@@ -86,7 +89,7 @@ class ModelBasedTest {
 
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             Path path = Files.createDirectory(fs.getPath("/db"));
-            var options = options(compression, clusterSize);
+            var options = options(compression, lz4Implementation, clusterSize);
             var db = new DataStore4J(path, options);
             try {
                 for (int op = 1; op <= ops; op++) {
@@ -149,11 +152,13 @@ class ModelBasedTest {
         }
     }
 
-    private static DbOptions options(DBConstant.COMPRESSION_TYPE compression, byte clusterSize) {
+    private static DbOptions options(DBConstant.COMPRESSION_TYPE compression,
+                                     DBConstant.LZ4_IMPLEMENTATION lz4Implementation, byte clusterSize) {
         var options = new DbOptions();
         options.disallowUseOfMMap();                       // JIMFS cannot memory-map files
         options.setSSTFileSizeAndMemTableSize(MB, MB);     // smallest allowed: flush and compact often
         options.setCompressionType(compression);
+        options.setLz4Implementation(lz4Implementation);
         options.setClusterSize(clusterSize);
         return options;
     }

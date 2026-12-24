@@ -53,7 +53,7 @@ class FinderTest {
 
         SSTInfo first = table.getSSTInfoSet(Level.LEVEL_ZERO).getFirst();
         Finder finder = new Finder(first.getPointers(), dbComponentProvider.getIOReader(first.getSstPath()),
-                first.getSingleClusterSize(), first.getCompressionStrategy(), Arrays::compare);
+                first.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(first.getCompressionStrategy()), Arrays::compare);
 
 
         KVUnit kvUnit = finder.find(new byte[]{-2}, getKeyChecksum(new byte[]{-2}));
@@ -74,7 +74,7 @@ class FinderTest {
 
         SSTInfo first = table.getSSTInfoSet(Level.LEVEL_ZERO).getFirst();
         Finder finder = new Finder(first.getPointers(), dbComponentProvider.getIOReader(first.getSstPath()),
-                first.getSingleClusterSize(), first.getCompressionStrategy(), Arrays::compare);
+                first.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(first.getCompressionStrategy()), Arrays::compare);
 
 
         KVUnit kvUnit = finder.find(new byte[]{-3}, getKeyChecksum(new byte[]{-3}));
@@ -99,7 +99,7 @@ class FinderTest {
         Files.write(first.getSstPath(), wrap.array());
 
         Finder finder = new Finder(first.getPointers(), dbComponentProvider.getIOReader(first.getSstPath()),
-                first.getSingleClusterSize(), first.getCompressionStrategy(), Arrays::compare);
+                first.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(first.getCompressionStrategy()), Arrays::compare);
 
         long checksum = getKeyChecksum(new byte[]{-2});
 
@@ -127,7 +127,7 @@ class FinderTest {
 
         SSTInfo first = table.getSSTInfoSet(Level.LEVEL_ZERO).getFirst();
         Finder finder = new Finder(first.getPointers(), dbComponentProvider.getIOReader(first.getSstPath()),
-                first.getSingleClusterSize(), first.getCompressionStrategy(), Arrays::compare);
+                first.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(first.getCompressionStrategy()), Arrays::compare);
 
         // Key with same checksum but not present
         KVUnit kvUnit = finder.find(new byte[]{-3}, getKeyChecksum(new byte[]{-2}));

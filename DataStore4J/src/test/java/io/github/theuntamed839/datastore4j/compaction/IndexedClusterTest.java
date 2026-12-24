@@ -23,6 +23,9 @@ import java.util.zip.CRC32C;
 import static org.junit.jupiter.api.Assertions.*;
 
 class IndexedClusterTest{
+    private static final DataCompressionStrategy LZ4 = CompressionStrategyFactory.getCompressionStrategy(
+            DBConstant.COMPRESSION_TYPE.LZ4, DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA);
+
     private IndexedCluster cluster;
 
     @BeforeEach
@@ -38,7 +41,7 @@ class IndexedClusterTest{
                 0,
                 0
         );
-        cluster = new IndexedCluster(header, Arrays::compare);
+        cluster = new IndexedCluster(header, Arrays::compare, LZ4);
     }
 
     private IndexedCluster getClusterOfSize(int size) {
@@ -53,7 +56,7 @@ class IndexedClusterTest{
                 0,
                 0
         );
-        return new IndexedCluster(header, Arrays::compare);
+        return new IndexedCluster(header, Arrays::compare, LZ4);
     }
 
     @Test
@@ -155,7 +158,7 @@ class IndexedClusterTest{
         writeToFile(writer, filePath);
 
         try (IOFileChannelReader reader = new IOFileChannelReader(filePath)) {
-            IndexedCluster.fillQueue(reader, pointer, (byte) numberOfKeys, DBConstant.COMPRESSION_TYPE.LZ4, queue);
+            IndexedCluster.fillQueue(reader, pointer, (byte) numberOfKeys, LZ4, queue);
             assertEquals(numberOfKeys, queue.size());
             for (KVUnit unit : units) {
                 KVUnit dequeuedUnit = queue.poll();
@@ -206,7 +209,7 @@ class IndexedClusterTest{
             reader.position((int) (startOfKVBlock + locations.get(i)));
             var block = new byte[locations.get(i + 1) - locations.get(i)];
             reader.get(block);
-            DataCompressionStrategy compressionStrategy = CompressionStrategyFactory.getCompressionStrategy(DBConstant.COMPRESSION_TYPE.LZ4);
+            DataCompressionStrategy compressionStrategy = LZ4;
             block = compressionStrategy.decompress(block);
             ByteBuffer wrap = ByteBuffer.wrap(block);
             assertKVBlock(units.get(i), commonPrefix, wrap);

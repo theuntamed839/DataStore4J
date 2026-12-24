@@ -79,10 +79,11 @@ public class SSTPersist {
         // middle block
         var pointers = new PointerList(avgNumberOfEntriesInSST);
         IndexedCluster indexedCluster = null;
+        var compression = dbComponentProvider.getCompressionStrategy(sstHeader.getCompressionStrategy());
         long totalKVSize = 0;
         int numberOfEntries = 0;
         while (iterator.hasNext() && (totalKVSize < compactedSstFileSize || shouldWePiggyBack.getAsBoolean())) {
-            indexedCluster = IndexedCluster.getNextCluster(iterator, sstHeader, dbComponentProvider.getComparator());
+            indexedCluster = IndexedCluster.getNextCluster(iterator, sstHeader, dbComponentProvider.getComparator(), compression);
             totalKVSize += indexedCluster.getTotalSize();
             numberOfEntries += indexedCluster.getNumberOfEntries();
             pointers.add(new Pointer(indexedCluster.getFirstKey(), writer.position(), dbComponentProvider.getComparator()));

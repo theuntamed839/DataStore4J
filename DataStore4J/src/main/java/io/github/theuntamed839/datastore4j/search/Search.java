@@ -47,7 +47,8 @@ public class Search implements AutoCloseable{
     private Finder getFinder(SSTInfo sst) {
         try {
             return new Finder(sst.getPointers(), dbComponentProvider.getIOReader(sst.getSstPath()),
-                    sst.getSingleClusterSize(), sst.getCompressionStrategy(), dbComponentProvider.getComparator());
+                    sst.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(sst.getCompressionStrategy()),
+                    dbComponentProvider.getComparator());
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
