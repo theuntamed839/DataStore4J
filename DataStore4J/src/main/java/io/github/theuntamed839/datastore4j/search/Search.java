@@ -37,6 +37,7 @@ public class Search implements AutoCloseable{
         this.dbComponentProvider = dbComponentProvider;
         this.kvCache = Caffeine.newBuilder()
                 .maximumWeight(dbComponentProvider.getKeyValueCacheSize())
+                // Each entry really holds the key twice: the CacheKey's own copy, and the KVUnit's (key + value).
                 .weigher((CacheKey k, KVUnit v) -> k.bytes.length + v.getUnitSize())
                 .build(k -> findKeyInternal(k.bytes));
         this.readerCache = new SafeCache<>(readerCacheSize, this::getFinder);
