@@ -3,6 +3,7 @@ package io.github.theuntamed839.datastore4j.sstIO;
 import io.github.theuntamed839.datastore4j.db.ExpandingByteBuffer;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -16,7 +17,12 @@ public class IOFileChannelReader extends IOReader {
     private final ThreadLocal<ExpandingByteBuffer> bufferThreadLocal = ThreadLocal.withInitial(ExpandingByteBuffer::new);
 
     public IOFileChannelReader(Path path) throws IOException {
-        this.channel = FileChannel.open(path, StandardOpenOption.READ);
+        this(FileChannel.open(path, StandardOpenOption.READ));
+    }
+
+    /** Package-private: lets tests supply a channel, for example one that returns fewer bytes than asked for. */
+    IOFileChannelReader(FileChannel channel) {
+        this.channel = channel;
     }
 
     @Override
@@ -42,8 +48,11 @@ public class IOFileChannelReader extends IOReader {
         }
 
         int numberOfBytesCouldBeRead = (int) Math.min(length, remaining());
-        extractValue(numberOfBytesCouldBeRead).get(item, offset, numberOfBytesCouldBeRead);
-        return numberOfBytesCouldBeRead;
+        // Straight into the caller's array, not via the thread-local buffer: that buffer would otherwise grow to the
+        // largest value ever read, per thread and per reader, and never shrink (direct memory; risk of OOM).
+        var target = ByteBuffer.wrap(item, offset, numberOfBytesCouldBeRead);
+        readFully(target);
+        return numberOfBytesCouldBeRead - target.remaining();
     }
 
     @Override
@@ -86,26 +95,31 @@ public class IOFileChannelReader extends IOReader {
     }
 
     /**
-     * Reads the next {@code length} bytes from the channel into the thread-local buffer, ready to be consumed.
-     *
-     * <p>The buffer grows to fit {@code length} (D-31: it used to stay at its initial 1 KB, so larger reads threw).
-     * {@link FileChannel#read} may return fewer bytes than asked for, so it reads in a loop until {@code length}
-     * bytes have arrived or the file ends. At the end of the file the buffer holds fewer bytes, and consuming past
-     * them throws {@link java.nio.BufferUnderflowException}, the same as the mmap reader.
+     * Reads the next {@code length} bytes (at most a long's 8, for the primitive getters) into the thread-local
+     * buffer, ready to be consumed. At the end of the file the buffer holds fewer bytes, and consuming past them
+     * throws {@link java.nio.BufferUnderflowException}, the same as the mmap reader.
      */
     private ExpandingByteBuffer extractValue(int length) throws IOException {
         var buffer = bufferThreadLocal.get();
         buffer.clear();
-        buffer.ensureRemaining(length);
         buffer.limit(length);
-        var target = buffer.getBuffer(); // fetched after ensureRemaining, which may replace the underlying buffer
+        readFully(buffer.getBuffer());
+        buffer.flip();
+        return buffer;
+    }
+
+    /** {@link FileChannel#read} may return fewer bytes than asked for: loop until full or the end of the file. */
+    private void readFully(ByteBuffer target) throws IOException {
         while (target.hasRemaining()) {
             if (channel.read(target) < 0) {
                 break; // end of file
             }
         }
-        buffer.flip();
-        return buffer;
+    }
+
+    /** For tests: the calling thread's buffer capacity, to check that large reads don't grow it. */
+    int threadBufferCapacity() {
+        return bufferThreadLocal.get().getBuffer().capacity();
     }
 
     @Override
