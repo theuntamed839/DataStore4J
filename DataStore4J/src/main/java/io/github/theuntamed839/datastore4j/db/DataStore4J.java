@@ -54,13 +54,14 @@ public class DataStore4J implements DB, AutoCloseable{
 
     @Override
     public void put(byte[] key, byte[] value) throws Exception {
-        var kvUnit = new KVUnit(key, value);
+        // D-12: copy, so a caller reusing its buffers afterwards can't change the stored entry or the memtable order.
+        var kvUnit = new KVUnit(copyOf(key), copyOf(value));
         writeUnit(kvUnit, Operations.WRITE);
     }
 
     @Override
     public void delete(byte[] key) throws Exception {
-        KVUnit kvUnit = new KVUnit(key);
+        KVUnit kvUnit = new KVUnit(copyOf(key)); // D-12, see put
         writeUnit(kvUnit, Operations.DELETE);
     }
 
@@ -85,7 +86,8 @@ public class DataStore4J implements DB, AutoCloseable{
             if (kvUnit.isTombStone()) {
                 return null;
             } else {
-                return kvUnit.getValue();
+                // D-12: the stored array is shared by the memtable and the KV cache; hand out a copy.
+                return kvUnit.getValue().clone();
             }
         }finally {
             stampedLock.unlockRead(stamp);
@@ -164,6 +166,11 @@ public class DataStore4J implements DB, AutoCloseable{
             logger.log(Logger.Level.ERROR, String.format("Failed to acquire database lock %s: %s", lockFilePath, e.getMessage()));
             throw e;
         }
+    }
+
+    /** Null-safe clone: KVUnit reports a null key or value with its own message. */
+    private static byte[] copyOf(byte[] bytes) {
+        return bytes == null ? null : bytes.clone();
     }
 
     private void ensureOpen() {
