@@ -1,5 +1,6 @@
 package io.github.theuntamed839.datastore4j.compaction;
 
+import io.github.theuntamed839.datastore4j.compression.DataCompressionStrategy;
 import io.github.theuntamed839.datastore4j.table.SSTInfo;
 import io.github.theuntamed839.datastore4j.db.DbComponentProvider;
 import io.github.theuntamed839.datastore4j.db.KVUnit;
@@ -15,10 +16,13 @@ class IndexedClusterIterator implements AutoCloseable {
     private final SSTInfo sstInfo;
     private final byte singleClusterSize;
     private final ArrayDeque<KVUnit> queue;
+    private final DataCompressionStrategy decompressor;
     private int retrievedClusterCount = 0;
 
     public IndexedClusterIterator(SSTInfo sstInfo, DbComponentProvider dbComponentProvider) throws IOException {
         this.sstInfo = Objects.requireNonNull(sstInfo, "SSTInfo cannot be null");
+        // Codec first: if it can't be built, no reader has been opened yet, so nothing leaks.
+        this.decompressor = dbComponentProvider.getCompressionStrategy(sstInfo.getCompressionStrategy());
         this.reader = dbComponentProvider.getIOReader(sstInfo.getSstPath());
         this.clusterEndPoint = (int) Math.abs(sstInfo.getPointers().get(sstInfo.getPointers().size() - 1).position());
         this.singleClusterSize = sstInfo.getSingleClusterSize();
@@ -49,7 +53,7 @@ class IndexedClusterIterator implements AutoCloseable {
     private void loadNextClusterToQueue() throws IOException {
         ensureNotAtEnd("Cannot load cluster, end of path reached");
         try {
-            IndexedCluster.fillQueue(reader, sstInfo.getPointers().get(retrievedClusterCount++), singleClusterSize, sstInfo.getCompressionStrategy(), queue);
+            IndexedCluster.fillQueue(reader, sstInfo.getPointers().get(retrievedClusterCount++), singleClusterSize, decompressor, queue);
         } catch (IOException e) {
             throw new IllegalStateException("Error while reading the next cluster", e);
         }

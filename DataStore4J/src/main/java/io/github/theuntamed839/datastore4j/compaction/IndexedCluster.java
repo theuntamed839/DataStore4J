@@ -1,6 +1,5 @@
 package io.github.theuntamed839.datastore4j.compaction;
 
-import io.github.theuntamed839.datastore4j.compression.CompressionStrategyFactory;
 import io.github.theuntamed839.datastore4j.compression.DataCompressionStrategy;
 import io.github.theuntamed839.datastore4j.constants.DBConstant;
 import io.github.theuntamed839.datastore4j.sstIO.SSTHeader;
@@ -34,11 +33,11 @@ public class IndexedCluster {
     public static final int DUMMY_LOCATION = Integer.MIN_VALUE;
     private final ThreadLocal<ExpandingByteBuffer> bufferThreadLocal = ThreadLocal.withInitial(ExpandingByteBuffer::new);
 
-    public IndexedCluster(SSTHeader header, Comparator<byte[]> byteArrayComparator) {
+    public IndexedCluster(SSTHeader header, Comparator<byte[]> byteArrayComparator, DataCompressionStrategy compression) {
         this.shouldUseCommonPrefix = header.isShortestCommonPrefixUsed();
         this.byteArrayComparator = byteArrayComparator;
         this.commonPrefix = NOT_CALCULATED_YET;
-        this.compression = CompressionStrategyFactory.getCompressionStrategy(header.getCompressionStrategy());
+        this.compression = compression;
         this.MAX_NUM_OF_ENTRIES_IN_CLUSTER = header.getSingleClusterSize();
         this.entries = new ArrayList<>(this.MAX_NUM_OF_ENTRIES_IN_CLUSTER);
     }
@@ -185,8 +184,9 @@ public class IndexedCluster {
     }
 
 
-    public static IndexedCluster getNextCluster(Iterator<KVUnit> iterator, SSTHeader sstHeader, Comparator<byte[]> comparator) {
-        var cluster = new IndexedCluster(sstHeader, comparator);
+    public static IndexedCluster getNextCluster(Iterator<KVUnit> iterator, SSTHeader sstHeader, Comparator<byte[]> comparator,
+                                                DataCompressionStrategy compression) {
+        var cluster = new IndexedCluster(sstHeader, comparator, compression);
         while (iterator.hasNext() && !cluster.isFull()) {
             cluster.add(iterator.next());
         }
@@ -196,9 +196,8 @@ public class IndexedCluster {
     public static void fillQueue(IOReader reader,
                                  Pointer pointer,
                                  byte numberOfKeysInSingleCluster,
-                                 DBConstant.COMPRESSION_TYPE compressionStrategy,
+                                 DataCompressionStrategy decompressor,
                                  Queue<KVUnit> queue) throws IOException {
-        var decompressor = CompressionStrategyFactory.getCompressionStrategy(compressionStrategy);
         reader.position(pointer.position() + Long.BYTES * numberOfKeysInSingleCluster); // skip checksums
 
         List<Integer> locations = getLocationList(reader, numberOfKeysInSingleCluster);

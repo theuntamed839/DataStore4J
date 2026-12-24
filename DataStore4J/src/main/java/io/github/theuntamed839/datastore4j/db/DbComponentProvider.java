@@ -1,5 +1,7 @@
 package io.github.theuntamed839.datastore4j.db;
 
+import io.github.theuntamed839.datastore4j.compression.CompressionStrategyFactory;
+import io.github.theuntamed839.datastore4j.compression.DataCompressionStrategy;
 import io.github.theuntamed839.datastore4j.constants.DBConstant;
 import io.github.theuntamed839.datastore4j.sstIO.*;
 
@@ -13,6 +15,7 @@ public final class DbComponentProvider {
     private final IOWriterFactory writerFactory;
     private final DBConstant.CHECKSUM_TYPE checksumType;
     private final DBConstant.COMPRESSION_TYPE compressionType;
+    private final DBConstant.LZ4_IMPLEMENTATION lz4Implementation;
     private final long SSTFileSize;
     private final Comparator<byte[]> comparator;
     private final long keyValueCacheSize;
@@ -30,6 +33,7 @@ public final class DbComponentProvider {
         this.clusterSize = dbOptions.getClusterSize();
         this.checksumType = dbOptions.getChecksumType();
         this.compressionType = dbOptions.getCompressionType();
+        this.lz4Implementation = dbOptions.getLz4Implementation();
         this.SSTFileSize = dbOptions.getSSTFileSize();
         this.comparator = dbOptions.getComparator();
         this.keyValueCacheSize = dbOptions.getKeyValueCacheSize();
@@ -54,6 +58,14 @@ public final class DbComponentProvider {
 
     public DBConstant.COMPRESSION_TYPE getCompressionType() {
         return this.compressionType;
+    }
+
+    /**
+     * The codec for data written with {@code type} (the one in an SST's header, which may differ from today's
+     * configured type), using the configured LZ4 implementation.
+     */
+    public DataCompressionStrategy getCompressionStrategy(DBConstant.COMPRESSION_TYPE type) {
+        return CompressionStrategyFactory.getCompressionStrategy(type, lz4Implementation);
     }
 
     public long getSSTFileSize() {
