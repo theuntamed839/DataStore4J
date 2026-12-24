@@ -1,5 +1,6 @@
 package io.github.theuntamed839.datastore4j.db;
 
+import io.github.theuntamed839.datastore4j.compression.SnappyCompression;
 import io.github.theuntamed839.datastore4j.constants.DBConstant;
 import java.util.Comparator;
 
@@ -51,6 +52,10 @@ public final class DbOptions {
 //    }
 
     public DbOptions setCompressionType(DBConstant.COMPRESSION_TYPE compressionType) {
+        if (compressionType == DBConstant.COMPRESSION_TYPE.SNAPPY) {
+            // D-14: snappy-java is optional. Fail here, not at the first flush after data is already in the WAL.
+            SnappyCompression.requireAvailable();
+        }
         this.compressionType = compressionType;
         return this;
     }

@@ -41,7 +41,9 @@
         <!-- Tests tagged "disk" write real files. They are left out of the default run to spare the local SSD;
              run them with -Pdisk (CI does). -->
         <test.groups></test.groups>
-        <test.excludedGroups>disk</test.excludedGroups>
+        <test.excludedGroups>disk,no-snappy</test.excludedGroups>
+        <!-- The "no-snappy" execution runs tests tagged "no-snappy" without snappy-java on the classpath. -->
+        <test.skipNoSnappy>false</test.skipNoSnappy>
     </properties>
 
     <dependencies>
@@ -50,10 +52,14 @@
             <artifactId>guava</artifactId>
             <version>31.0.1-jre</version>
         </dependency>
+        <!-- Optional (D-14): snappy-java is JNI/native code. DataStore4J itself is pure Java; only users who choose
+             COMPRESSION_TYPE.SNAPPY (or open a database created with it) need to add this dependency themselves.
+             1.1.10.13: 1.1.8.4 had CVE-2023-34453/34454/34455 and CVE-2023-43642. -->
         <dependency>
             <groupId>org.xerial.snappy</groupId>
             <artifactId>snappy-java</artifactId>
-            <version>1.1.8.4</version>
+            <version>1.1.10.13</version>
+            <optional>true</optional>
         </dependency>
         <!-- Maintained fork of lz4-java (the original org.lz4 project was archived in Dec 2025). 1.8.0 had
              CVE-2025-12183, and versions before 1.10.1 had CVE-2025-66566. Same net.jpountz API and LZ4 format. -->
@@ -172,6 +178,26 @@
                     <groups>${test.groups}</groups>
                     <excludedGroups>${test.excludedGroups}</excludedGroups>
                 </configuration>
+                <executions>
+                    <!-- snappy-java is optional (D-14): prove DataStore4J works without it. -->
+                    <execution>
+                        <id>no-snappy</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${test.skipNoSnappy}</skip>
+                            <groups>no-snappy</groups>
+                            <!-- Must be non-empty: an empty element doesn't override the "disk,no-snappy" default. -->
+                            <excludedGroups>disk</excludedGroups>
+                            <!-- A pass that runs nothing must fail, not silently succeed. -->
+                            <failIfNoTests>true</failIfNoTests>
+                            <classpathDependencyExcludes>
+                                <classpathDependencyExclude>org.xerial.snappy:snappy-java</classpathDependencyExclude>
+                            </classpathDependencyExcludes>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.sonatype.central</groupId>
@@ -219,6 +245,7 @@
             <properties>
                 <test.groups>disk</test.groups>
                 <test.excludedGroups></test.excludedGroups>
+                <test.skipNoSnappy>true</test.skipNoSnappy>
             </properties>
         </profile>
     </profiles>

@@ -6,7 +6,7 @@ A thread-safe, high-performance key-value store, built on an LSM-tree architectu
 </p>
 
 ### Features:
-* Implemented entirely in Java (no JNI or native code).
+* Implemented entirely in Java: no JNI or native code by default (LZ4 compression is pure Java). Only the optional Snappy compression uses native code (see below).
 * Thread-safe with concurrency support.
 * Zero-configuration, fully embeddable library.
 * Supports memory-mapped files for efficient OS-level management and FileChannel-based I/O for portability
@@ -32,6 +32,20 @@ It is available in Maven Central as [io.github.theuntamed839:DataStore4J](https:
 
 ### Requirement:
 * Java 22 or higher
+
+### Optional: Snappy compression
+LZ4 (the default) and NONE need no extra dependencies. `COMPRESSION_TYPE.SNAPPY` uses
+[snappy-java](https://github.com/xerial/snappy-java), which is native (JNI) code, so it is an optional dependency you add
+yourself. You also need it to open a database that was created with Snappy.
+
+```
+<dependency>
+    <groupId>org.xerial.snappy</groupId>
+    <artifactId>snappy-java</artifactId>
+    <version>1.1.10.13</version>
+</dependency>
+```
+Without it, `setCompressionType(SNAPPY)` fails at once with a message saying what to add, before any data is written.
 
 ### Usage:
 
@@ -82,7 +96,7 @@ db.close();
 2. [ ] Introduce smarter caching and eviction strategies for reader objects (e.g., LRU or adaptive policies).
 3. [ ] Enhance crash recovery mechanisms to enable database restoration from any intermediate state.
 4. [ ] Improve robustness for large datasets, including graceful handling of exceptions such as excessive open files or memory exhaustion.
-5. [ ] Provide configurable selection of LZ4 implementations via the API.
+5. [ ] Provide configurable selection of LZ4 implementations via the API. (Today it always uses lz4-java's pure-Java, bounds-checked `safeInstance()`.)
 6. [ ] [Implement a more efficient file search algorithm](https://github.com/theuntamed839/DataStore4J/blob/00c8de4c7551e1ae39052cb0fd3f5be8a9bd4c71/DataStore4J/src/main/java/io/github/theuntamed839/datastore4j/search/Search.java#L69)
 7. [ ] Add support for custom key comparators.
 8. [ ] Enhance concurrency, ensuring reads are fully independent of writes.
