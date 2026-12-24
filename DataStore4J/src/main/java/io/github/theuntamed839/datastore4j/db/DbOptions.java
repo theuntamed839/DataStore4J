@@ -65,8 +65,8 @@ public final class DbOptions {
 
     /**
      * Chooses the lz4-java implementation used for {@code COMPRESSION_TYPE.LZ4}. Default {@code PURE_JAVA}.
-     * {@code JNI}: faster decompression of large compressible blocks; needs the bundled native library for your
-     * platform (on JDK 24+, run with {@code --enable-native-access=ALL-UNNAMED} to avoid the JDK's warning).
+     * {@code JNI}: faster on large compressible values, slower on small ones (see {@code LZ4_IMPLEMENTATION.JNI});
+     * needs the bundled native library for your platform (on JDK 24+, run with {@code --enable-native-access=ALL-UNNAMED} to avoid the JDK's warning).
      * Same format either way, so this can change between runs of one database.
      *
      * @throws IllegalStateException if {@code JNI} is chosen and the native library can't be loaded here

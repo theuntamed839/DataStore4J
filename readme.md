@@ -34,8 +34,14 @@ It is available in Maven Central as [io.github.theuntamed839:DataStore4J](https:
 * Java 22 or higher
 
 ### Optional: JNI LZ4
-LZ4 runs on lz4-java's pure-Java implementation by default. For faster decompression of large compressible blocks,
-switch to its JNI implementation (it's bundled with lz4-java, so there's no extra dependency):
+LZ4 runs on lz4-java's pure-Java implementation by default. If your values are large and compressible, its JNI
+implementation is faster; for small values it's slower. It's bundled with lz4-java, so there's no extra dependency.
+
+| Per value (in-memory JMH) | 512 B text | 4 KB text |
+|---|---:|---:|
+| Decompress, JNI vs pure Java | −30% | +57% |
+| Compress, JNI vs pure Java | +9% | +15% |
+
 
 ```java
 opt.setLz4Implementation(DBConstant.LZ4_IMPLEMENTATION.JNI);

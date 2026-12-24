@@ -64,8 +64,9 @@ public class DBConstant {
         /** Default. Pure Java, bounds-checked ({@code LZ4Factory.safeInstance()}). Runs everywhere. */
         PURE_JAVA,
         /**
-         * lz4-java's JNI implementation ({@code LZ4Factory.nativeInstance()}): faster decompression of large
-         * compressible blocks; needs the bundled native library for your platform.
+         * lz4-java's JNI implementation ({@code LZ4Factory.nativeInstance()}): faster on large compressible
+         * values (4 KB: decompress +57%, compress +15%), slower on small ones (512 B: decompress -30%); needs the
+         * bundled native library for your platform.
          */
         JNI
     }
