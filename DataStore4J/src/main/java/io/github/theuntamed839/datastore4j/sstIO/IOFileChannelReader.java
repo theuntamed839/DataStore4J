@@ -13,6 +13,13 @@ import java.nio.file.StandardOpenOption;
  * 1. Page Size reading in buffer.
  */
 public class IOFileChannelReader extends IOReader {
+    /**
+     * Largest single FileChannel.read into a caller's array. For a heap buffer the JDK reads through a temporary
+     * direct buffer of the same size and keeps it cached per thread (unbounded unless -Djdk.nio.maxCachedBufferSize
+     * is set), so chunking keeps that cache at 64 KB instead of the largest value ever read.
+     */
+    static final int MAX_READ_CHUNK = 64 * 1024;
+
     private java.nio.channels.FileChannel channel;
     private final ThreadLocal<ExpandingByteBuffer> bufferThreadLocal = ThreadLocal.withInitial(ExpandingByteBuffer::new);
 
@@ -49,10 +56,19 @@ public class IOFileChannelReader extends IOReader {
 
         int numberOfBytesCouldBeRead = (int) Math.min(length, remaining());
         // Straight into the caller's array, not via the thread-local buffer: that buffer would otherwise grow to the
-        // largest value ever read, per thread and per reader, and never shrink (direct memory; risk of OOM).
+        // largest value ever read, per thread and per reader, and never shrink. In chunks, so the JDK's own per-thread
+        // temporary direct buffer (see MAX_READ_CHUNK) stays bounded too.
         var target = ByteBuffer.wrap(item, offset, numberOfBytesCouldBeRead);
-        readFully(target);
-        return numberOfBytesCouldBeRead - target.remaining();
+        int end = target.limit();
+        while (target.position() < end) {
+            target.limit(Math.min(end, target.position() + MAX_READ_CHUNK));
+            int before = target.position();
+            readFully(target);
+            if (target.position() - before == 0) {
+                break; // end of file
+            }
+        }
+        return target.position() - offset;
     }
 
     @Override

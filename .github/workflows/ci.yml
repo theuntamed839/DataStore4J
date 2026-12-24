@@ -21,8 +21,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Superseded PR runs are cancelled, but every push to main keeps its own complete run.
+  # PRs: one group per branch, and a new push cancels the superseded run. Pushes to main: one group per commit, so
+  # every merge gets its own complete run (a shared group would cancel a queued run when a third merge arrives).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

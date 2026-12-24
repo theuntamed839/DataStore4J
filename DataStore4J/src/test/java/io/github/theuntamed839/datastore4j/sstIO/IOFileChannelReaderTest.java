@@ -75,9 +75,43 @@ public class IOFileChannelReaderTest extends AbstractIOReaderTest{
         }
     }
 
+    /**
+     * Review of #15: a heap-array read goes through a JDK per-thread temporary direct buffer as big as the request,
+     * so a single huge FileChannel.read would leave a huge cached buffer. Reads must be at most MAX_READ_CHUNK.
+     */
+    @Test
+    void largeReadsReachTheChannelInBoundedChunks() throws IOException {
+        byte[] data = randomBytes(IOFileChannelReader.MAX_READ_CHUNK * 3 + 123);
+        try (var fs = Jimfs.newFileSystem(Configuration.unix())) {
+            Path file = Files.write(fs.getPath("/chunks.bin"), data);
+            var channel = new LargestRequestRecordingChannel(FileChannel.open(file));
+            try (var reader = new IOFileChannelReader(channel)) {
+                byte[] read = new byte[data.length];
+                assertEquals(data.length, reader.read(read));
+                assertArrayEquals(data, read);
+            }
+            assertEquals(IOFileChannelReader.MAX_READ_CHUNK, channel.largestRequest);
+        }
+    }
+
+    /** Delegates to a real channel and records the largest read(ByteBuffer) request. */
+    private static final class LargestRequestRecordingChannel extends OneByteAtATimeChannel {
+        int largestRequest;
+
+        LargestRequestRecordingChannel(FileChannel delegate) {
+            super(delegate);
+        }
+
+        @Override
+        public int read(ByteBuffer dst) throws IOException {
+            largestRequest = Math.max(largestRequest, dst.remaining());
+            return delegate.read(dst);
+        }
+    }
+
     /** Delegates to a real channel, but every read(ByteBuffer) returns at most one byte. */
-    private static final class OneByteAtATimeChannel extends FileChannel {
-        private final FileChannel delegate;
+    private static class OneByteAtATimeChannel extends FileChannel {
+        protected final FileChannel delegate;
 
         OneByteAtATimeChannel(FileChannel delegate) {
             this.delegate = delegate;
