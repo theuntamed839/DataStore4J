@@ -46,9 +46,10 @@ public class Search implements AutoCloseable{
 
     private Finder getFinder(SSTInfo sst) {
         try {
+            // Codec first: if it can't be built, no reader has been opened yet, so nothing leaks.
+            var codec = dbComponentProvider.getCompressionStrategy(sst.getCompressionStrategy());
             return new Finder(sst.getPointers(), dbComponentProvider.getIOReader(sst.getSstPath()),
-                    sst.getSingleClusterSize(), dbComponentProvider.getCompressionStrategy(sst.getCompressionStrategy()),
-                    dbComponentProvider.getComparator());
+                    sst.getSingleClusterSize(), codec, dbComponentProvider.getComparator());
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

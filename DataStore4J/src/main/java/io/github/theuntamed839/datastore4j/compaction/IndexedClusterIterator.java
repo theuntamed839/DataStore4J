@@ -21,11 +21,12 @@ class IndexedClusterIterator implements AutoCloseable {
 
     public IndexedClusterIterator(SSTInfo sstInfo, DbComponentProvider dbComponentProvider) throws IOException {
         this.sstInfo = Objects.requireNonNull(sstInfo, "SSTInfo cannot be null");
+        // Codec first: if it can't be built, no reader has been opened yet, so nothing leaks.
+        this.decompressor = dbComponentProvider.getCompressionStrategy(sstInfo.getCompressionStrategy());
         this.reader = dbComponentProvider.getIOReader(sstInfo.getSstPath());
         this.clusterEndPoint = (int) Math.abs(sstInfo.getPointers().get(sstInfo.getPointers().size() - 1).position());
         this.singleClusterSize = sstInfo.getSingleClusterSize();
         this.queue = new ArrayDeque<>(sstInfo.getSingleClusterSize());
-        this.decompressor = dbComponentProvider.getCompressionStrategy(sstInfo.getCompressionStrategy());
     }
 
     public boolean hasNext() throws IOException {

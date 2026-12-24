@@ -1,5 +1,7 @@
 package io.github.theuntamed839.datastore4j.table;
 
+import io.github.theuntamed839.datastore4j.compression.SnappyCompression;
+import io.github.theuntamed839.datastore4j.constants.DBConstant;
 import io.github.theuntamed839.datastore4j.level.Level;
 import com.google.common.base.Preconditions;
 import io.github.theuntamed839.datastore4j.search.Search;
@@ -38,6 +40,10 @@ public class Table {
         Set<SSTFileNameMeta> validSSTFiles = sstFileNamer.getValidSSTFiles();
         for (SSTFileNameMeta sstMeta : validSSTFiles) {
             var sstInfo = SSTFileHelper.getSSTInfo(sstMeta, dbComponentProvider);
+            if (sstInfo.getCompressionStrategy() == DBConstant.COMPRESSION_TYPE.SNAPPY) {
+                // D-14: snappy-java is optional. Refuse to open rather than fail (and retry) on every read of this SST.
+                SnappyCompression.requireAvailable();
+            }
             Level level = sstInfo.getLevel();
             levelToFilesMap.computeIfAbsent(level, k -> new ConcurrentSkipListSet<>()).add(sstInfo);
         }

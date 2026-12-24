@@ -6,7 +6,7 @@ A thread-safe, high-performance key-value store, built on an LSM-tree architectu
 </p>
 
 ### Features:
-* Implemented entirely in Java: no JNI or native code by default (LZ4 compression is pure Java). Only the optional Snappy compression uses native code (see below).
+* Implemented entirely in Java: no JNI or native code by default (LZ4 compression is pure Java). Native code only if you opt in: JNI LZ4 or Snappy (see below).
 * Thread-safe with concurrency support.
 * Zero-configuration, fully embeddable library.
 * Supports memory-mapped files for efficient OS-level management and FileChannel-based I/O for portability
@@ -47,7 +47,8 @@ either way on an existing database.
 ### Optional: Snappy compression
 LZ4 (the default) and NONE need no extra dependencies. `COMPRESSION_TYPE.SNAPPY` uses
 [snappy-java](https://github.com/xerial/snappy-java), which is native (JNI) code, so it is an optional dependency you add
-yourself. You also need it to open a database that was created with Snappy.
+yourself (it falls back to its own pure-Java mode if its native library can't load). You also need it to open a
+database that was created with Snappy: without it, opening one fails with a message saying what to add.
 
 ```
 <dependency>

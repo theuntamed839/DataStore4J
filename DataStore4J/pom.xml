@@ -239,6 +239,30 @@
     </build>
 
     <profiles>
+        <!-- The no-snappy execution must not break single-test runs (-Dtest=...) or -Dmaven.test.skip=true. -->
+        <profile>
+            <id>single-test-run</id>
+            <activation>
+                <property>
+                    <name>test</name>
+                </property>
+            </activation>
+            <properties>
+                <test.skipNoSnappy>true</test.skipNoSnappy>
+            </properties>
+        </profile>
+        <profile>
+            <id>skip-all-tests</id>
+            <activation>
+                <property>
+                    <name>maven.test.skip</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <test.skipNoSnappy>true</test.skipNoSnappy>
+            </properties>
+        </profile>
         <!-- mvn test -Pdisk runs only the tests tagged "disk", which write real files. -->
         <profile>
             <id>disk</id>

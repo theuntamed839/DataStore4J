@@ -10,10 +10,13 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -50,6 +53,44 @@ class NoSnappyOnClasspathTest {
             }
         }
     }
+
+    /**
+     * A database created with SNAPPY (by a user who had snappy-java) must refuse to open without it, instead of
+     * opening and then failing every read of those SSTs. Snappy SSTs can't be written here, so this writes NONE SSTs
+     * and marks them SNAPPY in the header; opening only reads headers, so the check is what's exercised.
+     */
+    @Test
+    void openingASnappyDatabaseWithoutSnappyJavaFailsAtOpen() throws Exception {
+        try (var fs = Jimfs.newFileSystem(Configuration.unix())) {
+            var path = Files.createDirectory(fs.getPath("/db"));
+            var options = new DbOptions();
+            options.disallowUseOfMMap();
+            options.setSSTFileSizeAndMemTableSize(1 << 20, 1 << 20);
+            options.setCompressionType(DBConstant.COMPRESSION_TYPE.NONE);
+            try (var db = new DataStore4J(path, options)) {
+                for (int i = 0; i < 3_000; i++) {
+                    db.put(("key-" + i).getBytes(StandardCharsets.UTF_8), new byte[2048]);
+                }
+            }
+            List<Path> ssts;
+            try (var files = Files.list(path.resolve("DATASTORE4J"))) {
+                ssts = files.filter(f -> f.toString().endsWith(".sst")).toList();
+            }
+            assertFalse(ssts.isEmpty(), "flushes happened");
+            for (Path sst : ssts) {
+                byte[] bytes = Files.readAllBytes(sst);
+                assertEquals(DBConstant.COMPRESSION_TYPE.NONE.getValue(), bytes[COMPRESSION_BYTE], "header layout");
+                bytes[COMPRESSION_BYTE] = DBConstant.COMPRESSION_TYPE.SNAPPY.getValue();
+                Files.write(sst, bytes);
+            }
+            Thread.sleep(2); // D-29: WAL file names are millisecond timestamps
+            var error = assertThrows(IllegalStateException.class, () -> new DataStore4J(path, options).close());
+            assertEquals(SnappyCompression.MISSING_MESSAGE, error.getMessage());
+        }
+    }
+
+    /** SSTHeader layout: version, level, checksum type, compression type, ... */
+    private static final int COMPRESSION_BYTE = 3;
 
     @Test
     void choosingSnappyFailsAtConfigurationTimeWithAClearMessage() {

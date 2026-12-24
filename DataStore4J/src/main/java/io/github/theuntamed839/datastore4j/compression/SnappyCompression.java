@@ -5,7 +5,8 @@ import org.xerial.snappy.Snappy;
 import java.io.IOException;
 
 /**
- * Snappy compression through snappy-java, which is JNI/native code.
+ * Snappy compression through snappy-java: JNI/native code, with its own pure-Java fallback if the native library
+ * can't load.
  *
  * <p>snappy-java is an <b>optional</b> dependency (D-14): DataStore4J is pure Java by default, and LZ4 (the default)
  * needs no native code. Only databases using {@code COMPRESSION_TYPE.SNAPPY} need

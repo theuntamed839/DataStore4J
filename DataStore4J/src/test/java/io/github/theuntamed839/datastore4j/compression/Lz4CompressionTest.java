@@ -83,6 +83,18 @@ class Lz4CompressionTest {
         assertThrows(NullPointerException.class, () -> new Lz4Compression(null));
     }
 
+    /**
+     * Guards the reason JNI exists: both directions must really be native. (In lz4-java 1.16.0 the JNI factory's
+     * fastDecompressor() is pure Java, so an implementation using it would silently decompress in Java.)
+     */
+    @Test
+    void jniReallyCompressesAndDecompressesNatively() {
+        assertEquals("LZ4JNICompressor / LZ4JNISafeDecompressor",
+                new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.JNI).implementationClasses());
+        assertEquals("LZ4JavaSafeCompressor / LZ4JavaSafeSafeDecompressor",
+                new Lz4Compression(DBConstant.LZ4_IMPLEMENTATION.PURE_JAVA).implementationClasses());
+    }
+
     @Test
     void roundTripsCompressibleRandomEmptyAndLargeInputs() throws Exception {
         var random = new Random(7);
