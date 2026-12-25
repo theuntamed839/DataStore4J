@@ -63,6 +63,13 @@ final class CrashFsProvider extends FileSystemProvider {
     public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
             throws IOException {
         Path base = base(path);
+        // Under the mutation lock, so the existence check, the open and channel tracking are one step for
+        // concurrent moves, deletes and survivingFileSystem.
+        return crashFs.underMutationLock(() -> openChannel(base, options, attrs));
+    }
+
+    private FileChannel openChannel(Path base, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
+            throws IOException {
         boolean writing = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
         boolean mayCreate = options.contains(StandardOpenOption.CREATE) || options.contains(StandardOpenOption.CREATE_NEW);
         boolean creates = mayCreate && !Files.exists(base);

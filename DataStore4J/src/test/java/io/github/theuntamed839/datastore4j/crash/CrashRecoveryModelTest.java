@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +44,8 @@ class CrashRecoveryModelTest {
     private static final int KEY_SPACE = 3_000;
     private static final int MAX_VALUE_SIZE = 4 * 1024;
 
+    private static final AtomicInteger SEEDS_WITHOUT_CRASH = new AtomicInteger();
+
     private static final Predicate<String> ANY_OP = op -> true;
     private static final Predicate<String> NON_WAL_APPEND =
             op -> !(op.startsWith("write ") && op.contains("/Logs/"));
@@ -63,6 +66,11 @@ class CrashRecoveryModelTest {
             long fixed = s;
             tests.add(DynamicTest.dynamicTest("seed=" + s, () -> crashAndRecover(fixed, CrashFs.Mode.PROCESS_CRASH)));
         }
+        // Background compaction can run fewer matching operations than the clean run did, so a seed's crash may
+        // never fire. Such a seed still checks recovery of a cleanly abandoned DB, but most seeds must really crash.
+        tests.add(DynamicTest.dynamicTest("most seeds really crashed", () -> assertTrue(
+                SEEDS_WITHOUT_CRASH.get() * 10 <= iterations,
+                SEEDS_WITHOUT_CRASH.get() + " of " + iterations + " seeds never reached their crash point")));
         return tests;
     }
 
@@ -84,6 +92,9 @@ class CrashRecoveryModelTest {
                 if (!SimulatedCrashException.isCausedBy(e)) {
                     throw new AssertionError(scenario(seed, point, crashFs, mode) + ": failed before the crash", e);
                 }
+            }
+            if (!crashFs.hasCrashed()) {
+                SEEDS_WITHOUT_CRASH.incrementAndGet();
             }
             crashFs.crashNow(); // in case the crash point never fired during the workload
 

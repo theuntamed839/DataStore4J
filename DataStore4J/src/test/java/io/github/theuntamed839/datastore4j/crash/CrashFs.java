@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.SplittableRandom;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -80,7 +81,9 @@ public final class CrashFs implements Closeable {
     private volatile boolean tornWrites;
 
     public CrashFs(long seed) {
-        this.random = new Random(seed);
+        // Scrambled: java.util.Random's first draws barely differ between nearby seeds (for seeds 0-99, the first
+        // nextInt(4) is always 2), so sequential test seeds would all make the same choices.
+        this.random = new Random(new SplittableRandom(seed).nextLong());
         this.fileSystem = new CrashFsFileSystem(new CrashFsProvider(this), base);
     }
 
@@ -168,6 +171,16 @@ public final class CrashFs implements Closeable {
      * runs {@code onCrash} (if non-null, e.g. a torn write) under the same lock, then throws
      * {@link SimulatedCrashException}.
      */
+    /** Runs {@code action} holding the mutation read lock (reentrant, so it may call runMutation). */
+    <T> T underMutationLock(IoCallable<T> action) throws IOException {
+        mutationLock.readLock().lock();
+        try {
+            return action.call();
+        } finally {
+            mutationLock.readLock().unlock();
+        }
+    }
+
     <T> T runMutation(String what, IoCallable<T> action, IoRunnable onCrash) throws IOException {
         mutationLock.readLock().lock();
         try {
@@ -387,12 +400,22 @@ public final class CrashFs implements Closeable {
         boolean appendedAfterForce = current.length >= forced.length
                 && Arrays.equals(current, 0, forced.length, forced, 0, forced.length);
         if (!appendedAfterForce) {
-            // Rewritten or truncated since the last force: keep forced content, lose the file (empty),
-            // or keep a random prefix of the current content.
-            return switch (randomBelow(3)) {
+            // Rewritten or truncated since the last force: keep the forced content, lose the file (empty), keep a
+            // random prefix of the current content, or mix them (new bytes up to a split point, forced bytes after:
+            // an in-place overwrite whose later pages never reached the disk). Empty is harsher than an in-place
+            // overwrite allows, which can only cause a false failure, never a false pass.
+            return switch (randomBelow(4)) {
                 case 0 -> forced;
                 case 1 -> new byte[0];
-                default -> Arrays.copyOf(current, randomBelow(current.length + 1));
+                case 2 -> Arrays.copyOf(current, randomBelow(current.length + 1));
+                default -> {
+                    int split = randomBelow(current.length + 1);
+                    byte[] mixed = Arrays.copyOf(current, Math.max(split, forced.length));
+                    if (split < forced.length) {
+                        System.arraycopy(forced, split, mixed, split, forced.length - split);
+                    }
+                    yield mixed;
+                }
             };
         }
         int unforced = current.length - forced.length;

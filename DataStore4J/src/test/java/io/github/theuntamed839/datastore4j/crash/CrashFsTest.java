@@ -199,19 +199,22 @@ class CrashFsTest {
     }
 
     @Test
-    void powerLossAfterRewriteCanYieldForcedEmptyOrPrefix() throws Exception {
+    void powerLossAfterRewriteCanYieldForcedEmptyPrefixOrMix() throws Exception {
         byte[] rewritten = bytes("REWRITTEN");
         boolean sawForced = false;
         boolean sawEmpty = false;
         boolean sawNonEmptyPrefix = false;
+        boolean sawMix = false;
         for (long seed = 0; seed < 100; seed++) {
             try (var crashFs = new CrashFs(seed)) {
                 Path file = crashFs.getPath("/f");
+                byte[] current;
                 try (var channel = FileChannel.open(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
                     channel.write(ByteBuffer.wrap(FORCED));
                     channel.force(true);
                     channel.write(ByteBuffer.wrap(rewritten), 0);
                 }
+                current = Files.readAllBytes(file);
                 crashFs.crashNow();
                 try (var survivor = crashFs.survivingFileSystem(CrashFs.Mode.POWER_LOSS)) {
                     byte[] content = Files.readAllBytes(survivor.getPath("/f"));
@@ -219,9 +222,12 @@ class CrashFsTest {
                         sawForced = true;
                     } else if (content.length == 0) {
                         sawEmpty = true;
-                    } else {
-                        assertTrue(isPrefix(content, rewritten), "unexpected content: " + Arrays.toString(content));
+                    } else if (isPrefix(content, current)) {
                         sawNonEmptyPrefix = true;
+                    } else {
+                        assertTrue(isNewThenForced(content, current, FORCED),
+                                "unexpected content: " + Arrays.toString(content));
+                        sawMix = true;
                     }
                 }
             }
@@ -229,6 +235,19 @@ class CrashFsTest {
         assertTrue(sawForced, "forced content can survive");
         assertTrue(sawEmpty, "empty file can survive");
         assertTrue(sawNonEmptyPrefix, "a non-empty prefix of the rewritten content can survive");
+        assertTrue(sawMix, "new bytes up to a split point, then forced bytes, can survive");
+    }
+
+    /** True if {@code content} is {@code current} up to some split point and {@code forced} after it. */
+    private static boolean isNewThenForced(byte[] content, byte[] current, byte[] forced) {
+        for (int split = 0; split <= current.length; split++) {
+            if (content.length == Math.max(split, forced.length)
+                    && Arrays.equals(content, 0, split, current, 0, split)
+                    && Arrays.equals(content, split, content.length, forced, split, content.length)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
