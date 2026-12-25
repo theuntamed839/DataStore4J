@@ -101,7 +101,14 @@ public class Table {
     }
 
     private void removeSST(Collection<SSTInfo> ssts) {
-        for (SSTInfo info : ssts) {
+        // Oldest data first: deeper levels, then within a level the lowest file number (SSTInfo's natural order is
+        // the reverse). A crash part-way through then leaves only the newest inputs, which agree with the merged
+        // outputs. Deleting newest first left older inputs in L0 shadowing the outputs: stale values, lost keys and
+        // deleted keys coming back after a process crash (found by CrashRecoveryModelTest). The manifest (plan 02,
+        // PR C) makes add-and-remove atomic.
+        List<SSTInfo> oldestFirst = new ArrayList<>(ssts);
+        oldestFirst.sort(Comparator.reverseOrder());
+        for (SSTInfo info : oldestFirst) {
             Level level = info.getLevel();
             levelToFilesMap.get(level).remove(info);
             try {
