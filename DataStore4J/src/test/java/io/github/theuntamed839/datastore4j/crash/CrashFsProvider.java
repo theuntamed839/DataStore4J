@@ -66,14 +66,18 @@ final class CrashFsProvider extends FileSystemProvider {
         boolean writing = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
         boolean mayCreate = options.contains(StandardOpenOption.CREATE) || options.contains(StandardOpenOption.CREATE_NEW);
         boolean creates = mayCreate && !Files.exists(base);
+        FileChannel channel;
         if (creates || options.contains(StandardOpenOption.TRUNCATE_EXISTING) && writing) {
-            crashFs.mutation((creates ? "create " : "truncate ") + base);
+            channel = crashFs.runMutation((creates ? "create " : "truncate ") + base, () -> {
+                FileChannel ch = baseProvider().newFileChannel(base, options, attrs);
+                if (creates) {
+                    crashFs.created(base);
+                }
+                return ch;
+            }, null);
         } else {
             crashFs.checkNotCrashed();
-        }
-        FileChannel channel = baseProvider().newFileChannel(base, options, attrs);
-        if (creates) {
-            crashFs.created(base);
+            channel = baseProvider().newFileChannel(base, options, attrs);
         }
         return new CrashFsChannel(crashFs, channel, base);
     }
@@ -93,10 +97,20 @@ final class CrashFsProvider extends FileSystemProvider {
         return new DirectoryStream<>() {
             @Override
             public Iterator<Path> iterator() {
+                checkNotCrashedUnchecked();
                 Iterator<Path> it = stream.iterator();
                 return new Iterator<>() {
-                    @Override public boolean hasNext() { return it.hasNext(); }
-                    @Override public Path next() { return fileSystem.wrap(it.next()); }
+                    @Override
+                    public boolean hasNext() {
+                        checkNotCrashedUnchecked();
+                        return it.hasNext();
+                    }
+
+                    @Override
+                    public Path next() {
+                        checkNotCrashedUnchecked();
+                        return fileSystem.wrap(it.next());
+                    }
                 };
             }
 
@@ -109,29 +123,31 @@ final class CrashFsProvider extends FileSystemProvider {
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
-        crashFs.mutation("mkdir " + base(dir));
-        baseProvider().createDirectory(base(dir), attrs);
+        Path base = base(dir);
+        crashFs.runMutation("mkdir " + base, () -> baseProvider().createDirectory(base, attrs));
     }
 
     @Override
     public void delete(Path path) throws IOException {
-        crashFs.mutation("delete " + base(path));
-        baseProvider().delete(base(path));
-        crashFs.deleted(base(path));
+        Path base = base(path);
+        crashFs.deleteFile(base, () -> baseProvider().delete(base));
     }
 
     @Override
     public void copy(Path source, Path target, CopyOption... options) throws IOException {
-        crashFs.mutation("copy " + base(source) + " -> " + base(target));
-        baseProvider().copy(base(source), base(target), options);
-        crashFs.created(base(target));
+        Path baseSource = base(source);
+        Path baseTarget = base(target);
+        crashFs.runMutation("copy " + baseSource + " -> " + baseTarget, () -> {
+            baseProvider().copy(baseSource, baseTarget, options);
+            crashFs.created(baseTarget);
+        });
     }
 
     @Override
     public void move(Path source, Path target, CopyOption... options) throws IOException {
-        crashFs.mutation("move " + base(source) + " -> " + base(target));
-        baseProvider().move(base(source), base(target), options);
-        crashFs.moved(base(source), base(target));
+        Path baseSource = base(source);
+        Path baseTarget = base(target);
+        crashFs.moveFile(baseSource, baseTarget, () -> baseProvider().move(baseSource, baseTarget, options));
     }
 
     @Override
@@ -160,6 +176,7 @@ final class CrashFsProvider extends FileSystemProvider {
 
     @Override
     public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+        checkNotCrashedUnchecked();
         return baseProvider().getFileAttributeView(base(path), type, options);
     }
 
@@ -178,7 +195,20 @@ final class CrashFsProvider extends FileSystemProvider {
 
     @Override
     public void setAttribute(Path path, String attribute, Object value, LinkOption... options) throws IOException {
-        crashFs.mutation("setattr " + base(path));
-        baseProvider().setAttribute(base(path), attribute, value, options);
+        Path base = base(path);
+        crashFs.runMutation("setattr " + base, () -> baseProvider().setAttribute(base, attribute, value, options));
+    }
+
+    private void checkNotCrashedUnchecked() {
+        try {
+            crashFs.checkNotCrashed();
+        } catch (SimulatedCrashException e) {
+            throw sneakyThrow(e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> RuntimeException sneakyThrow(Throwable t) throws T {
+        throw (T) t;
     }
 }

@@ -4,6 +4,7 @@ import io.github.theuntamed839.datastore4j.db.DataStore4J;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -32,11 +34,20 @@ import static org.junit.jupiter.api.Assertions.fail;
  */
 class CrashRecoveryModelTest {
 
-    private static final int DEFAULT_ITERATIONS = 60; // ~4 s; without the D-34 fix ~18% of seeds fail
+    // Lowered from 60 after raising OPS to 20_000 and adding a second workload to keep default runtime under ~20 s;
+    // without the D-34 fix ~18% of seeds failed at the earlier settings.
+    private static final int DEFAULT_ITERATIONS = 24;
     // The memtable counts live data only: the key space must hold well over its 1 MB, or nothing is ever flushed.
-    private static final int OPS = 6_000;
+    // 20_000 ops ensure every seed compacts L1 inputs (deletes at least one SST_1_<n>.sst).
+    private static final int OPS = 20_000;
     private static final int KEY_SPACE = 3_000;
     private static final int MAX_VALUE_SIZE = 4 * 1024;
+
+    private static final Predicate<String> ANY_OP = op -> true;
+    private static final Predicate<String> NON_WAL_APPEND =
+            op -> !(op.startsWith("write ") && op.contains("/Logs/"));
+    private static final Predicate<String> COMPACTION_STEP =
+            op -> op.matches(".*Level_[1-9]_UNFINISHED.*") || op.matches("delete .*SST_\\d+_\\d+\\.sst");
 
     @TestFactory
     List<DynamicTest> acknowledgedWritesSurviveAProcessCrash() {
@@ -57,11 +68,9 @@ class CrashRecoveryModelTest {
 
     private static void crashAndRecover(long seed, CrashFs.Mode mode) throws Exception {
         List<String> cleanRun = mutationsOfACleanRun(seed);
-        long crashAt = pickCrashPoint(seed, cleanRun);
-        String scenario = "seed=" + seed + " crashAt=" + crashAt + "/" + cleanRun.size()
-                + " (" + cleanRun.get((int) crashAt - 1) + ") mode=" + mode;
+        CrashPoint point = pickCrashPoint(seed, cleanRun);
 
-        try (var crashFs = new CrashFs(seed).crashAtOperation(crashAt)) {
+        try (var crashFs = new CrashFs(seed).crashAtMatching(point.matcher, point.k)) {
             var model = new HashMap<Key, byte[]>();
             Set<Key> inFlight = new HashSet<>(); // the key being written when the crash hit, if any
             Map<Key, byte[]> inFlightNewValue = new HashMap<>();
@@ -73,22 +82,51 @@ class CrashRecoveryModelTest {
                 runWorkload(db, seed, model, inFlight, inFlightNewValue);
             } catch (Exception e) {
                 if (!SimulatedCrashException.isCausedBy(e)) {
-                    throw new AssertionError(scenario + ": failed before the crash", e);
+                    throw new AssertionError(scenario(seed, point, crashFs, mode) + ": failed before the crash", e);
                 }
             }
-            crashFs.crashNow(); // in case the crash point came after the workload
+            crashFs.crashNow(); // in case the crash point never fired during the workload
 
             try (var survivor = crashFs.survivingFileSystem(mode)) {
+                String scenario = scenario(seed, point, crashFs, mode);
                 Thread.sleep(2); // D-29: WAL file names are millisecond timestamps
                 try (var db = new DataStore4J(survivor.getPath("/db"), CrashFsTest.options())) {
                     verify(db, model, inFlight, inFlightNewValue, scenario);
+
+                    for (Key key : inFlight) {
+                        byte[] known = ("recovered-" + new String(key.bytes, StandardCharsets.UTF_8))
+                                .getBytes(StandardCharsets.UTF_8);
+                        db.put(key.bytes, known);
+                        model.put(key, known);
+                    }
+                    inFlight.clear();
+                    inFlightNewValue.clear();
+
+                    runWorkload(db, seed ^ 0x9E3779B97F4A7C15L, model, inFlight, inFlightNewValue);
+                    verify(db, model, inFlight, inFlightNewValue, scenario + " (after second workload)");
                 } catch (AssertionError e) {
                     throw e;
                 } catch (Exception e) {
-                    throw new AssertionError(scenario + ": reopening after the crash failed", e);
+                    throw new AssertionError(scenario + ": reopening or continuing after the crash failed", e);
+                }
+
+                Thread.sleep(2); // D-29: WAL file names are millisecond timestamps
+                try (var db = new DataStore4J(survivor.getPath("/db"), CrashFsTest.options())) {
+                    verify(db, model, inFlight, inFlightNewValue, scenario + " (after second reopen)");
+                } catch (AssertionError e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new AssertionError(scenario + ": reopening a second time failed", e);
                 }
             }
         }
+    }
+
+    private static String scenario(long seed, CrashPoint point, CrashFs crashFs, CrashFs.Mode mode) {
+        String crashedOp = crashFs.crashedOperation();
+        String outcome = crashedOp != null ? "(" + crashedOp + ")" : "no crash (ran to end)";
+        return "seed=" + seed + " target=" + point.category + "#" + point.k
+                + " ops=" + crashFs.mutationCount() + " " + outcome + " mode=" + mode;
     }
 
     /** Runs the same workload without a crash, to know which operations there are to crash at. */
@@ -104,6 +142,8 @@ class CrashRecoveryModelTest {
                     "seed=" + seed + ": the workload never flushed an SST");
             assertTrue(log.stream().anyMatch(op -> op.startsWith("delete ") && op.endsWith(".sst")),
                     "seed=" + seed + ": the workload never compacted (no SST was deleted)");
+            assertTrue(log.stream().anyMatch(op -> op.matches("delete .*SST_1_\\d+\\.sst")),
+                    "seed=" + seed + ": the workload never compacted L1 inputs (no SST_1_<n>.sst was deleted)");
             return log;
         }
     }
@@ -113,23 +153,27 @@ class CrashRecoveryModelTest {
      * rotate through three targets: any operation; any operation that is not a WAL append (flush, WAL rotation,
      * compaction, startup); and compaction steps only (writing and renaming L1+ outputs, deleting inputs).
      */
-    private static long pickCrashPoint(long seed, List<String> cleanRun) {
+    private static CrashPoint pickCrashPoint(long seed, List<String> cleanRun) {
         var random = new Random(seed * 31 + 7);
+        String category;
+        Predicate<String> matcher;
         if (seed % 3 == 0) {
-            return 1 + random.nextInt(cleanRun.size());
+            category = "any";
+            matcher = ANY_OP;
+        } else if (seed % 3 == 2) {
+            category = "compaction";
+            matcher = COMPACTION_STEP;
+        } else {
+            category = "non-wal-append";
+            matcher = NON_WAL_APPEND;
         }
-        boolean compactionOnly = seed % 3 == 2;
-        List<Integer> candidates = new ArrayList<>();
-        for (int i = 0; i < cleanRun.size(); i++) {
-            String op = cleanRun.get(i);
-            boolean walAppend = op.startsWith("write ") && op.contains("/Logs/");
-            boolean compaction = op.matches(".*Level_[1-9]_UNFINISHED.*") || op.matches("delete .*SST_\\d+_\\d+\\.sst");
-            if (compactionOnly ? compaction : !walAppend) {
-                candidates.add(i + 1);
-            }
-        }
-        return candidates.get(random.nextInt(candidates.size()));
+        long count = cleanRun.stream().filter(matcher).count();
+        assertTrue(count > 0, "seed=" + seed + ": no operations matched category " + category);
+        long k = 1 + random.nextInt(Math.toIntExact(count));
+        return new CrashPoint(category, matcher, k);
     }
+
+    private record CrashPoint(String category, Predicate<String> matcher, long k) {}
 
     /**
      * Applies random operations, recording each acknowledged one in {@code model}. When an operation fails because
